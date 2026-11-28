@@ -10,7 +10,7 @@ description: "original API கொண்ட package-ல typed cgo calls மற்
 | Unit | ஒரு package |
 | Bridge | original API கொண்ட package-ல typed cgo calls மற்றும் generate செய்யப்பட்ட binary wire |
 | Record மற்றும் replay செய்றது | தனியா ஒரு module-ஆ build பண்ணப்பட்ட generate ஆன Go driver |
-| தேவைப்படுவது | Go 1.21+ |
+| தேவைப்படுவது | Go 1.22+ |
 | நிலை | Go 1.24-ல இருந்து `path`-ல verify செய்யப்பட்டது: 2,642/2,642 (542 Go-வோட சொந்த test tables-ல இருந்து), gate pass ஆகுது |
 
 `profile` `go test` வழியா வேலை செய்யும்: `rust-anything profile <repo> -- go test -run X -bench . ./pkg`. Batches என்பது `NewFnBatch(items)`; முடிஞ்சதும் அதை close பண்ணுங்க.

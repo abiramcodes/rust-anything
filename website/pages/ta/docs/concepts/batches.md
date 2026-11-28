@@ -9,7 +9,7 @@ description: "ஒரு item-க்கு ஒரு தடவை call செய�
 rust-anything bridge <repo> <unit> --batch fn:param    # or: rust-anything refresh <crate> --batch fn:param
 ```
 
-`--batch` `param` values-ஐ ஒரே தடவை எடுத்து Rust-ல வச்சுக்கிற ஒரு class-ஐ உருவாக்கும்: `new FnBatch(items)` (TS, Python, Java), `Mod::FnBatch.new(items)` (Ruby), `NewFnBatch(items)` (Go). ஒவ்வொரு query-க்கும், `run(<other args>)` எல்லா results-ஐயும் ஒரே array-ஆ return பண்ணும், மற்றும் `rank(<other args>, min)` சிறந்ததை முதல்ல வச்சு item indexes-ஐ return பண்ணும். இது எல்லா cores-லயும் run ஆகும், மற்றும் errors original-ஓட அதே மாதிரி இருக்கும். C தவிர எல்லா மொழிகளுக்கும் batches கிடைக்கும்.
+`--batch` `param` values-ஐ ஒரே தடவை எடுத்து Rust-ல வச்சுக்கிற ஒரு class-ஐ உருவாக்கும்: `new FnBatch(items)` (TS, Python, Java), `Mod::FnBatch.new(items)` (Ruby), `NewFnBatch(items)` (Go). ஒவ்வொரு query-க்கும், `run(<other args>)` எல்லா results-ஐயும் ஒரே array-ஆ return பண்ணும், மற்றும் `rank(<other args>, min)` சிறந்ததை முதல்ல வச்சு item indexes-ஐ return பண்ணும். இது எல்லா cores-லயும் run ஆகும், மற்றும் errors original-ஓட அதே மாதிரி இருக்கும். TypeScript/JavaScript, Python, Go, Ruby, Java மற்றும் Kotlin ஆகியவற்றுக்கு மட்டுமே batches கிடைக்கும் (C, PHP, C#, PowerShell மற்றும் Swift-க்கு இல்ல).
 
 ஒரு item-க்கு ஒரு தடவை call செய்யப்படுற port ஒவ்வொரு item-க்கும் bridge செலவைக் கொடுக்கும், அதனால JIT கிட்டத் தோத்துப் போகும். ஜெயிக்கிற வழி loop-ஐ நகர்த்துறது தான்: `profile` அதைக் கண்டுபிடிக்கும், மற்றும் `--batch` items-ஐ ஒரே தடவை எடுத்துக்கிட்டு ஒவ்வொரு call-க்கும் அவை எல்லாத்தின் மேலயும், எல்லா cores-லயும், typed-array results கூட function-ஐ run பண்ற class-ஐ உருவாக்கும்.
 
@@ -37,7 +37,7 @@ const order = search.rank(query, 0)               // per keystroke: indexes, bes
 
 அதே narrowing பண்ற TS-ஐ விடவும், Rust இன்னும் 7-12x வேகமானது (wasm 5x). Return ஆன indexes-ஐ ஒரு சாதாரண loop வச்சு keys-ஆ மாத்துங்க: `Array.from(order, i => keys[i])` 20x அதிகமா, 0.4 ms செலவாச்சு.
 
-எல்லா மொழிகளுக்கும் batches கிடைக்கும். கீழே, Rust batch 4 cores-லயும், original code எழுதப்பட்ட மாதிரி original ஒரு thread-லயும் run ஆகுது. ஒரே மாதிரியான முடிவுகள் மற்றும் errors (benchmarks அந்தந்த demo folder-ல இருக்கு):
+TypeScript/JavaScript, Python, Go, Ruby, Java மற்றும் Kotlin ஆகியவற்றுக்கு மட்டுமே batches support செய்யப்படுது (C, PHP, C#, PowerShell மற்றும் Swift-க்கு இல்ல). கீழே, Rust batch 4 cores-லயும், original code எழுதப்பட்ட மாதிரி original ஒரு thread-லயும் run ஆகுது. ஒரே மாதிரியான முடிவுகள் மற்றும் errors (benchmarks அந்தந்த demo folder-ல இருக்கு):
 
 | மொழி | Workload | Original (1 thread) | Per-call port vs original | Batch (4 cores) vs original |
 | --- | --- | ---: | ---: | ---: |

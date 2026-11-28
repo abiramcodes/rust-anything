@@ -1,6 +1,6 @@
 ---
 title: "C# (preview)"
-description: "C# preview-ல இருக்கு. analyze .csproj projects-ஐ படிக்கும், மேலும் ஒரு C# CLI அல்லது ASP.NET server-ஐ record பண்ணி, replay பண்ணி, Rust front door-க்கு பின்னாடி வைக்கலாம்."
+description: "C# preview-ல இருக்கு. analyze .csproj projects-ஐ படிக்கும், units-ஐ P/Invoke வழியா bridge பண்ணலாம், மேலும் C# CLI அல்லது ASP.NET server-ஐ record பண்ணி, replay பண்ணி, Rust front door-க்கு பின்னாடி வைக்கலாம்."
 ---
 
 # C# (preview)
@@ -8,21 +8,23 @@ description: "C# preview-ல இருக்கு. analyze .csproj projects-ஐ
 | | |
 | --- | --- |
 | Unit | `public static` methods கொண்ட ஒரு folder |
-| Bridge | அடுத்து வருது: ஒரு C ABI மேல P/Invoke |
-| இப்போதைக்கு | முழு apps: CLIs மற்றும் ASP.NET servers (`dotnet <app>.dll`)-க்காக `app record`, `app replay` மற்றும் front door |
-| நிலை | Preview: `analyze` மற்றும் முழு apps மட்டும்; units-ஐ இன்னும் bridge பண்ண முடியாது |
+| Bridge | ஒரு C ABI மேல P/Invoke (JSON dispatcher) |
+| Record மற்றும் replay செய்றது | generate செய்யப்பட்ட C# driver (`dotnet` on `PATH`) |
+| இப்போதைக்கு | units (`bridge`, `record`, `diff`, `gate`) மற்றும் முழு apps: CLIs மற்றும் ASP.NET servers (`dotnet <app>.dll`)-க்காக `app record`, `app replay` மற்றும் front door |
+| நிலை | Verified (Google.Protobuf `CodedOutputStream.ComputeSize.cs`, 2,941/2,941) · Preview: units-ஐ P/Invoke வழியா bridge பண்ணலாம், முழு apps-உம் support செய்யப்படுது; `shadow` மற்றும் `--batch` இல்ல |
 
 `analyze` `.csproj` projects மற்றும் அதுங்களோட NuGet packages-ஐ (crates-க்கு map பண்ணப்பட்டது) படிக்கும், `using` directives-ஐ folders-க்கு resolve பண்ணும், மேலும் C# வித்தியாசமா செய்யுற விஷயங்களை flag பண்ணும்: `decimal`, `dynamic`, LINQ-ஓட deferred queries, `Task`, `lock`, reflection.
 
-Build பண்ணப்பட்ட ஒரு app-ஐ record பண்ணுங்க:
+ஒரு unit-ஐ bridge பண்ணுங்க, அல்லது build பண்ணப்பட்ட ஒரு முழு app-ஐ record பண்ணுங்க:
 
 ```sh
+rust-anything bridge . <unit>
 rust-anything app record . -- dotnet out/app.dll
 rust-anything app record . --http -- dotnet out/app.dll --urls http://127.0.0.1:{port}
 rust-anything app replay .
 rust-anything app front-door .
 ```
 
-P/Invoke வழியா units-ஐ port பண்றது அடுத்து வரும். அதுவரைக்கும், `bridge` தெளிவான message-ஓட C# units-ஐ மறுத்துவிடும்.
+C# units P/Invoke வழியா bridge ஆகும் (`records` மற்றும் POCOs, defaults, nullable, lists, dictionaries மற்றும் nested `+` exception types உட்பட). வரம்புகள்: `shadow` மற்றும் `--batch` C#-க்குக் கிடைக்காது, மேலும் generic, `ref`/`out`/`in`, `params`, overloaded மற்றும் `async` methods C#-லயே இருக்கும்.
 
-CI .NET-ஐ install பண்ணாது, அதனால C# tests அது உள்ள machine-ல மட்டும் தான் run ஆகும். Kotlin மற்றும் Swift இன்னும் support செய்யப்படல; உங்களுக்குத் தேவையான மொழிக்கு ஒரு issue open பண்ணுங்க (அல்லது ஒண்ணை upvote பண்ணுங்க).
+CI .NET-ஐ install பண்ணாது, அதனால C# tests அது உள்ள machine-ல மட்டும் தான் run ஆகும். Kotlin Gradle fixtures மற்றும் Android JNI-ல tested நிலைல இருக்கு, மேலும் Swift SwiftPM top-level function units-க்கு (`analyze`, `bridge`, `record`, `build`, `diff`, `gate`) macOS arm64-ல tested நிலைல இருக்கு ([Status](/docs/project/status) பாருங்க).

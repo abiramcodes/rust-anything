@@ -27,7 +27,7 @@ rust-anything analyze . --whole-app
 1. [`app record` மற்றும் `app replay`](/docs/whole-apps/record-replay) program-ஐ வெளியில இருந்து, ஒரு black box-ஆ நிரூபிக்கும்.
 2. [`app front-door`](/docs/whole-apps/front-door) original-க்கு முன்னாடி ஒரு Rust binary-ஐ வைக்கும்; ஒவ்வொரு command-உம் இன்னும் original-ஐத் தான் run பண்ணும்.
 3. ஒவ்வொரு unit-உம் [the loop](/docs/concepts/the-loop) வழியா போகும், அப்புறம் `app wire` அதோட commands-ஐ Rust-க்குக் கொடுக்கும்.
-4. Fallback rate 0-ல replay pass ஆகி, எல்லா unit-உம் gate pass ஆனதும் [`app lift`](/docs/whole-apps/lift) original-ஐ நீக்கிரும்.
+4. Fallback rate 0-ல replay pass ஆகி, எல்லா unit-உம் gate pass ஆனதும் [`app lift`](/docs/whole-apps/lift) original மீதான சார்பை (proxy மற்றும் fallback-ஐ) நீக்கி ஒரு தனி pure Rust app-ஐக் கொடுக்கும் — original code-ஐ delete பண்ணவோ மாற்றவோ செய்யாது.
 
 [Servers](/docs/whole-apps/servers) மற்றும் [libraries](/docs/whole-apps/libraries) இதே commands-ஐத் தான் use பண்ணுது.
 
@@ -44,7 +44,7 @@ Grilling, research மற்றும் இந்தப் பழக்கங�
 
 ## இது Rust-ஐ பழைய design-க்குள்ளயே lock பண்ணிடாதா?
 
-ரெண்டும் பக்கத்து பக்கத்துல ஓடுற வரைக்கும் மட்டும் தான். Recordings app-ஓட விளிம்புகள்ல நடக்குற behavior-ஐத் தான் check பண்ணும் (ஒரு CLI-யோட output, ஒரு server-ஓட responses, ஒரு module-ஓட exported functions), அதோட internals-ஐ இல்ல. Units இன்னும் bridge தாண்டி போற வரைக்கும் பழைய structure-ஐ mirror பண்ணுங்க; `app lift` original-ஐ நீக்கினதும் Rust-ஐத் தாராளமா restructure பண்ணுங்க, `app replay` இன்னும் அந்த behavior-ஐ நிரூபிக்கும்.
+ரெண்டும் பக்கத்து பக்கத்துல ஓடுற வரைக்கும் மட்டும் தான். Recordings app-ஓட விளிம்புகள்ல நடக்குற behavior-ஐத் தான் check பண்ணும் (ஒரு CLI-யோட output, ஒரு server-ஓட responses, ஒரு module-ஓட exported functions), அதோட internals-ஐ இல்ல. Units இன்னும் bridge தாண்டி போற வரைக்கும் பழைய structure-ஐ mirror பண்ணுங்க; `app lift` original மீதான சார்பை நீக்கினதும் (original-ஐத் தொடாம) Rust-ஐத் தாராளமா restructure பண்ணுங்க, `app replay` இன்னும் அந்த behavior-ஐ நிரூபிக்கும்.
 
 ## ஒரு real உதாரணம்
 

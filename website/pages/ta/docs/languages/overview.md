@@ -1,11 +1,11 @@
 ---
 title: "மொழிகள்"
-description: "TypeScript/JavaScript, Python, C, Go, Ruby மற்றும் Java, மேலும் preview-ல இருக்கும் PHP மற்றும் C#. ஒவ்வொன்னுக்கும் unit, bridge மற்றும் recorder என்னென்ன."
+description: "TypeScript/JavaScript, Python, C, Go, Ruby, Java, PHP மற்றும் C# (verified), மேலும் Kotlin, PowerShell மற்றும் Swift (tested). ஒவ்வொன்னுக்கும் unit, bridge மற்றும் recorder என்னென்ன."
 ---
 
 # மொழிகள்
 
-ஆறு மொழிகள் முழு loop வழியாவும் போகும்: Node.js (TypeScript/JavaScript), Python, C, Go, Ruby மற்றும் Java. PHP மற்றும் C# preview-ல இருக்கு: இப்போதைக்கு `analyze` மற்றும் முழு apps மட்டும், அடுத்ததா unit bridges வரும்.
+எட்டு மொழிகள் real code-ல verified நிலைல இருக்கு (TypeScript/JavaScript, Python, C, Go, Ruby, Java, PHP, C#), மற்றும் மூணு மொழிகள் repository fixtures-ல tested நிலைல இருக்கு (Kotlin, PowerShell, Swift). PHP, C#, PowerShell மற்றும் Swift units JSON dispatchers வழியா bridge ஆகும் (`shadow` மற்றும் `--batch` இல்ல).
 
 | மொழி | Unit | Bridge | Record மற்றும் replay செய்றது |
 | --- | --- | --- | --- |
@@ -48,7 +48,10 @@ Swift-க்கு, `analyze` SwiftPM packages-ஐ (`Package.swift` மற்ற
 | [Ruby](/docs/languages/ruby) | Verified | Ruby 3.3-ல இருந்து `shellwords.rb`: 1,617/1,617 |
 | [Java](/docs/languages/java) | Verified | ஒரு facade-க்கு பின்னாடி JDK 21: 4,492/4,492 |
 | [C](/docs/languages/c) | Verified | ஒரு facade-க்கு பின்னாடி glibc: ஒரு undefined-behavior case-ஐ நீக்கின பிறகு 1,859/1,859 |
-| [PHP](/docs/languages/php) | Preview | `analyze` மற்றும் முழு apps மட்டும் |
-| [C#](/docs/languages/csharp) | Preview | `analyze` மற்றும் முழு apps மட்டும் |
+| [PHP](/docs/languages/php) | Verified | ஒரு facade-க்கு பின்னாடி PEAR `XML_Util` 1.4.5: 1,838/1,838 |
+| [C#](/docs/languages/csharp) | Verified | Google.Protobuf `CodedOutputStream.ComputeSize.cs`: 2,941/2,941 (2 known diffs உட்பட) |
+| Kotlin | Tested | Gradle மற்றும் Android JNI fixtures |
+| PowerShell | Tested | `.psm1` module fixture (`tests/powershell.rs`) |
+| Swift | Tested | SwiftPM fixture (`tests/swift.rs`, macOS arm64) |
 
 Commands-ஓட முழு table-உம் [Status](/docs/project/status) பக்கத்துல இருக்கு.

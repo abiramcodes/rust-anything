@@ -28,7 +28,7 @@ Bridge-ஐ cross பண்ண முடியாத exports காரணத்�
 Real code-ல record ஆன cases மூலமா கண்டுபிடிக்கப்பட்டது:
 
 - `str.length`, `indexOf` மற்றும் `slice` UTF-16 code units-ஐ count பண்ணும், அதனால ஒரு emoji இரண்டு positions ஆகும். generate செய்யப்பட்ட `utf16` helpers-ஐ பயன்படுத்துங்க.
-- `u` flag இல்லாத `/.../i` ASCII letters-ஐ மட்டும் case-fold பண்ணும், ஆனா Rust-ஓட `regex` Unicode-ஐ fold பண்ணும்; அதனால `"1 ſ"` (long s) மற்றும் Kelvin sign vercel/ms-ல seconds-ஆ parse ஆகியிருக்கும்.
+- `u` flag இல்லாத `/.../i` non-ASCII case folding செய்யும்போது (`/é/i` `"É"`-ஐ match பண்ணும்), ASCII எழுத்துகளுக்கு fold ஆகுற Unicode எழுத்துகளை — long s (`ſ`) மற்றும் Kelvin sign (`K`) மாதிரியானவற்றை — `u` இல்லாம ASCII எழுத்துகளோட match பண்ணாது; ஆனா Rust-ஓட `regex` crate இயல்பாவே முழு Unicode case folding செய்யும், அதனால `"1 ſ"` (long s) மற்றும் Kelvin sign vercel/ms-ல seconds-ஆ parse ஆகியிருக்கும்.
 - `Math.round` halves-ஐ மேல round பண்ணும் (`-2.5` என்பது `-2` கொடுக்கும்); Rust-ஓட `round` zero-ல இருந்து விலகிப் போகும். generate செய்யப்பட்ட `js.rs`-ல `js::math_round` இருக்கு.
 - `${n}` என்பது `1e+21`, `5e-324` மற்றும் `-0`-க்கு `0` print பண்ணும். `js::number_to_string` அதை அப்படியே கொண்டு வரும்.
 - `String.prototype.trim` JS whitespace-ஐ பயன்படுத்தும், Rust-ஓட `char::is_whitespace`-ஐ இல்ல.

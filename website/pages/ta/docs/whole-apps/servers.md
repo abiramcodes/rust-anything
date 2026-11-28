@@ -53,15 +53,9 @@ rust-anything app shadow . --build rust/app/target/release/app --listen 8080
 rust-anything app shadow . --build ./server-rs --upstream 127.0.0.1:3000 --keep
 ```
 
-- Clients-க்கு எப்பவுமே original-ஓட பதில் மட்டும் தான் கிடைக்கும், client-க்குப் பதில் கிடைச்சதுக்கு அப்புறம் தான் build-கிட்ட கேட்கப்படும்,
-  அதனால ஒரு மெதுவான இல்ல உடைஞ்ச build அவங்களுக்கு எதையும் மாத்தாது. Requests ஒரு நேரத்துல ஒண்ணு தான் handle ஆகும்.
-- Original நிஜமாவே run ஆகும்: save பண்ண command அதை start பண்ணும் (அதோட save பண்ண `--arg`s-ஓட), இல்ல
-  `--upstream HOST:PORT` ஏற்கனவே ஓடிக்கிட்டு இருக்கிற ஒண்ணைக் காட்டும். ஒவ்வொரு side effect-உம் அங்க ஒரு தடவை நடக்கும்.
-- Build அதுக்கே உரிய ஒரு port-ல எப்பவும் on-ல இருக்கிற `--effects`-ஓட HTTP மற்றும் mail sinks கூட run ஆகும்
-  (`HTTP_PROXY`, `SMTP_HOST`, `SMTP_PORT` மற்றும் save பண்ண எந்த `--effect-env`-உம்), அப்புறம் `--fresh` paths
-  அது start ஆகும்போது repository-ல இருந்து அதுக்கே உரிய ஒரு working directory-ல copy ஆகும். அதோட effects
-  விடப்படும், ஒப்பிடப்படாது. `--db-reset` மற்றும் `--db-dump` run ஆகாது, network வழியா build அடையுற ஒரு database
-  isolate ஆகாது: build-ஐ ஒரு copy-க்கு point பண்ணுங்க.
+- Clients-க்கு எப்பவுமே original-ஓட பதில் தான் கிடைக்கும்; requests ஒரு நேரத்துல ஒண்ணு தான் handle ஆகுறதால, build கூட நடக்குற பரிமாற்றமும் ஒப்பீடும் முடியுற வரைக்கும் அடுத்த request காத்திருக்கும்.
+- Original நிஜமாவே run ஆகும்: save பண்ண command அதை start பண்ணும் (அதோட save பண்ண `--arg`s-ஓட), இல்ல `--upstream HOST:PORT` ஏற்கனவே ஓடிக்கிட்டு இருக்கிற ஒண்ணைக் காட்டும். ஒவ்வொரு side effect-உம் அங்க ஒரு தடவை நடக்கும்.
+- Build அதுக்கே உரிய ஒரு port-ல எப்பவும் on-ல இருக்கிற `--effects`-ஓட HTTP மற்றும் mail sinks கூட run ஆகும் (`HTTP_PROXY`, `SMTP_HOST`, `SMTP_PORT` மற்றும் save பண்ண எந்த `--effect-env`-உம்), அப்புறம் `--fresh` paths அது start ஆகும்போது repository-ல இருந்து அதுக்கே உரிய ஒரு working directory-ல copy ஆகும். ஆனா HTTP மற்றும் mail sinks இந்த proxy மற்றும் SMTP variables-ஐப் பயன்படுத்துற traffic-ஐ மட்டும் தான் கவர் பண்ணும்; நேரடி network connections block செய்யப்படாது, அவை உண்மையான services-ஐ அடையக்கூடும். அதனால `app shadow` run பண்றதுக்கு முன்னாடி external endpoints-ஐ isolated targets-க்கு point பண்ணுங்க (`--db-reset` மற்றும் `--db-dump` run ஆகாது, network வழியா build அடையுற ஒரு database isolate ஆகாது). Build-ஓட effects விடப்படும், ஒப்பிடப்படாது.
 - Record பண்ணும்போது original-ஓட சொந்த runs-க்கு இடையிலயே value மாறின ஒரு header இருக்குதான்னு மட்டும் check ஆகும்.
 - ஒவ்வொரு mismatch-உம் `rust/app-cases/shadow/mismatches.jsonl`-ல method, path-ஓட ஒரு hash மற்றும்
   வேறுபட்ட ஒவ்வொரு field-க்கும் (`body`, `status`, `header content-type`) `app replay --redact` எழுதுற மாதிரி அதோட shape-ஓட ஒரு வரியா இருக்கும்:

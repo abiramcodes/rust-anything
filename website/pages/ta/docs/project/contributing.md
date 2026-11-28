@@ -93,7 +93,7 @@ Hook `scripts/check-secrets.sh`-ஐ run பண்ணும், அது நீ�
 - **Generate ஆன code** (rust-anything எழுதுற bridges, drivers மற்றும் front doors) `clippy -D warnings`-ஐயும் pass பண்ணணும், ஏன்னா பயனர்களின் crates-ல `gate` அதை run பண்ணும்.
 - **Style:** உங்களைச் சுத்தி இருக்குற code கூட பொருத்துங்க. Code-ஆல தானா சொல்ல முடியாததுக்கு மட்டும் comments வச்சுக்கோங்க, ஒரு மாற்றத்துக்கான காரணத்தைப் பதிலுக்கு pull request-ல போடுங்க.
 
-## ஒரு crate mapping சேர்க்க
+## ஒரு crate mapping சேர்க்க {#add-a-crate-mapping}
 
 `analyze` `src/crates.toml`-ல இருந்து code import பண்ற ஒவ்வொரு library-க்கும் Rust crate-ஐப் பெயரிடும். ஒண்ணைச் சேர்க்க, அதன் மொழி கீழ ஒரு entry-ஐ append பண்ணுங்க: `names` (துல்லியமான package பெயர்கள்) அல்லது `prefixes` (ஒரு பெயரோட தொடக்கம், Java மற்றும் C#-க்கு), `crates`, `fit` (`good`, `partial` அல்லது `none`) மற்றும் fit-க்கு விளக்கம் தேவைப்படும்போது ஒரு `note`. முதல்ல match ஆகுற entry தான் ஜெயிக்கும், அதனால அகலமான prefixes-க்கு முன்னாடி குறிப்பிட்டவற்றை வைங்க. Table-ல இல்லாத ஒரு library `unknown`-ஆ report செய்யப்படும்; ஒருபோதும் ஒரு crate-ஐ guess பண்ணாதீங்க.
 
@@ -111,7 +111,7 @@ PHP மற்றும் C# முதல்ல படிக்க வேண்�
 
 மொழிபெயர்ப்புகள் வரவேற்கப்படுது மற்றும் community-ஆல பராமரிக்கப்படுது. ரெண்டு பேர் ஒரே மொழியை எடுக்காம இருக்க [#425](https://github.com/erkamyaman/rust-anything/issues/425)-ல நீங்க எந்த மொழியை எடுக்குறீங்கன்னு சொல்லுங்க. ஒரு புது மொழிபெயர்ப்பு:
 
-1. `docs/README_<CODE>.md`-ல இருக்கும் (உதாரணமா `docs/README_PT.md`); root `README.md` ஆங்கிலத்திலேயே இருக்கும், அது ஒருபோதும் rename செய்யப்படவோ மாற்றப்படவோ மாட்டாது.
+1. `docs/README_<CODE>.md`-ல இருக்கும் (உதாரணமா `docs/README_PT.md`); root `README.md` ஆங்கிலத்திலேயே இருக்கும், அது ஒருபோதும் rename செய்யப்படவோ மொழிபெயர்க்கப்படவோ மாட்டாது (கீழே படி 4-ல சொல்லியிருக்குற தேவையான language link-ஐ மட்டும் சேர்க்கலாம்).
 2. `docs/`-ல இருந்து வேலை செய்யுற paths-ஐப் பயன்படுத்தும்: `assets/logo.png`, `../LICENSE-MIT`, `../README.md`.
 3. மத்த மொழிபெயர்ப்புகள் போலவே அதே language line கூட, அதன் சொந்த மொழியை plain text-ஆ வச்சுத் தொடங்கும், அதைத் தொடர்ந்து இது community-ஆல பராமரிக்கப்படுது மற்றும் English README-ஐ விடப் பின்தங்கியிருக்கலாம்ங்கிற குறிப்பு இருக்கும் (`docs/README_DE.md`-ல இருந்து copy பண்ணி மொழிபெயருங்க).
 4. `README.md`-லயும் ஒவ்வொரு மொழிபெயர்ப்புலயும் language line-ஓட **கடைசியில** போகும். அந்த வரி எப்பவுமே English, Türkçe, Українська-ன்னு தொடங்கும்; ஏற்கனவே பட்டியலிடப்பட்ட மொழிகளின் வரிசை மாறாது.
@@ -139,7 +139,7 @@ Pull requests அவற்றோட commits அப்படியே வைக�
 
 rust-anything பயனரின் விருப்பப்படி [MIT](https://github.com/erkamyaman/rust-anything/blob/main/LICENSE-MIT) அல்லது [Apache-2.0](https://github.com/erkamyaman/rust-anything/blob/main/LICENSE-APACHE) கீழ license செய்யப்பட்டது. நீங்க வெளிப்படையா வேற மாதிரி சொன்னாலன்றி, Apache-2.0 license-ல வரையறுக்கப்பட்டபடி rust-anything-ல சேர்க்க நீங்க வேண்டுமென்றே submit பண்ற எந்த contribution-உம் எந்தக் கூடுதல் நிபந்தனைகளும் இல்லாம மேல உள்ளபடி dual license செய்யப்படும்.
 
-## ஒரு real port-ஐப் பகிருங்க
+## ஒரு real port-ஐப் பகிருங்க {#share-a-real-port}
 
 என்ன வேலை செய்யுது மற்றும் என்ன உடையுதுங்கிறதுக்கு உண்மையான projects-ஓட ports தான் சிறந்த ஆதாரம். நீங்க உண்மையான எதுலயாவது rust-anything-ஐப் பயன்படுத்தியிருந்தா, அதை [docs/real-world.md](/docs/real-world/overview)-ல சேர்க்குற ஒரு issue அல்லது pull request ரொம்ப வரவேற்கப்படுது. அந்த project, நீங்க run பண்ண commands, case counts, மற்றும் உங்களை ஆச்சரியப்படுத்திய எதையும் சேருங்க.
 

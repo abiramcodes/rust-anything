@@ -29,8 +29,13 @@ Options:
 | Go | பழைய API கொண்ட ஒரு package-ல typed cgo calls மற்றும் generate ஆன binary wire |
 | Ruby | பழைய modules கீழ ஒரு magnus extension |
 | Java | பழைய methods கொண்ட wrapper classes-ல typed JNI மற்றும் generate ஆன binary wire |
+| Kotlin | Java bridge வழியா typed JNI மற்றும் generate ஆன binary wire |
+| PHP | `ext-ffi` மேல JSON dispatcher; top-level functions மட்டும்; `shadow` மற்றும் `--batch` இல்ல |
+| C# | P/Invoke மேல JSON dispatcher; `public static` methods; `shadow` மற்றும் `--batch` இல்ல |
+| PowerShell | P/Invoke (Reflection.Emit) மேல JSON dispatcher; `shadow` மற்றும் `--batch` இல்ல |
+| Swift | C ABI (module map) மேல JSON dispatcher; top-level functions மட்டும்; `shadow` மற்றும் `--batch` இல்ல |
 
-PHP மற்றும் C# units-ஐ இன்னும் bridge பண்ண முடியாது; [PHP](/docs/languages/php) மற்றும் [C#](/docs/languages/csharp) பாருங்க.
+`src/bridge.rs` விதிகளின்படி: `--kind napi|wasm` TS/JS units-க்கு மட்டுமே பொருந்தும்; C, PHP, C#, PowerShell மற்றும் Swift-க்கு `--batch` support செய்யப்படல; Java, Kotlin மற்றும் C#-ல overloaded methods original-லயே இருக்கும்; `keep` அல்லது `blocked` எனக் குறிக்கப்பட்ட units-ஐ bridge பண்ண `--force` தேவை. பார்க்க: [PHP](/docs/languages/php) மற்றும் [C#](/docs/languages/csharp).
 
 ## bridge என்ன முடிவு பண்ணும்
 

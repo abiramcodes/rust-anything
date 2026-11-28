@@ -29,7 +29,7 @@ rust-anything diff <crate> --json
 
 `diff --json`-ல இருந்து `fn`, `args` மற்றும் `actual`-ஐ copy பண்ணுங்க. அப்போ அந்த case சரியா அந்த result வந்தா மட்டும் தான் pass ஆகும், மேலும் அது இனிமேலும் மாறுபடாம போயிடுச்சுன்னா `gate` fail ஆயிடும், அதனால அப்போ அந்த line-ஐ remove பண்ணிருங்க.
 
-## பழசான (stale) recordings
+## பழசான (stale) recordings {#stale-recordings}
 
 `record` original unit-ஓட files-க்கான ஒரு fingerprint-ஐ `recorded-from.json`-ல save பண்ணும். அப்புறம் original மாறுனா, பழையபடி original என்ன செஞ்சுதோ அதை வச்சு pass ஆகுறதுக்குப் பதிலா, நீங்க திரும்ப record பண்ற வரைக்கும் `diff` warn பண்ணும், `gate` fail ஆகும். Recording stale-ஆ இருக்குன்னு `gate` சொன்னா, மேற்கொண்டு port பண்றதுக்கு முன்னாடி திரும்ப record பண்ணுங்க.
 

@@ -17,7 +17,7 @@ Done என்றால் `gate` pass ஆகணும். அது check ப�
 - original error return பண்ற ஒரு function-ல `unwrap`, `expect` அல்லது `panic!` இருக்கக் கூடாது. `Err` return பண்ணுங்க; original-உம் சாத்தியமில்லைன்னு எடுத்துக்குற ஒரு state-க்கு `// INFALLIBLE: <why>` comment போடுங்க;
 - port அதிகபட்சம் original-ஓட lines-ஐ விட 3x வரைக்கும் இருக்கலாம் (imports மற்றும் signatures-க்கு கூடுதலா 50 lines);
 - module build ஆகணும், மற்றும் எல்லா export-உம் இருக்கணும்;
-- record ஆன எல்லா case-உம் match ஆகணும், [known diffs](/docs/concepts/diff#known-diffs) உட்பட, மற்றும் recording [பழையதா (stale)](/docs/concepts/diff#stale-recordings) இருக்கக் கூடாது;
+- சாதாரணமா record ஆன எல்லா case-உம் original-ஓட recorded output கூட match ஆகணும்; [known diffs](/docs/concepts/diff#known-diffs) (`known-diffs.jsonl`)-ல ஆவணப்படுத்தப்பட்ட cases-க்கு அதுல உள்ள Rust result (`actual`)-ஐ `gate` ஏத்துக்கும், ஆனா அந்த record செய்யப்பட்ட வித்தியாசம் இனிமேலும் ஏற்படாம போயிடுச்சுன்னா `known-diffs.jsonl` entry fail ஆகும். மேலும் recording [பழையதா (stale)](/docs/concepts/diff#stale-recordings) இருக்கக் கூடாது;
 - TS/JS-க்கு ஒரு [coverage](/docs/concepts/coverage) line: original-ல எவ்வளவு பகுதியை cases run பண்ணுச்சுன்னு.
 
 Fail ஆகுற ஒவ்வொரு check கூடவும் ஒரு `fix` இருக்கும்: முதல்ல அதை run பண்ணுங்க.

@@ -93,11 +93,15 @@ is what moves well.
 it is. Moving the UI to Tauri (the same web UI on a Rust backend) is a separate step once the logic
 is Rust.
 
-**What about C#, Kotlin or Swift?** C# is supported for units of `public static` methods through
-P/Invoke and for whole apps, and Kotlin for Gradle modules of
-top-level functions and `@JvmStatic` methods (see [Languages](languages.md#languages)); Swift is not
-supported yet. Each language needs a parser, a recorder, a bridge and a replay
-driver, all tested end to end. Open an issue (or upvote one) for the language you need.
+**What about C#, Kotlin or Swift?** C# is verified for units of `public static` methods through
+P/Invoke and supported for whole apps, Kotlin is tested for Gradle modules of
+top-level functions and `@JvmStatic` methods (and Android JNI; see [Languages](languages.md#languages)),
+and Swift is tested for SwiftPM top-level function units (`analyze`, `bridge`, `record`, `build`,
+`diff`, and `gate` over the C ABI module map on macOS arm64; methods, extensions, closures,
+`inout`, generics, `async`, `Set`, and project types stay in Swift, printed output is not captured,
+no `shadow`, `--batch`, `bench`, or `profile`, and `swiftc` is required on `PATH`) as well as whole
+apps (`app record`/`app replay`). Requests for other unsupported languages (such as C++, Dart, CUDA,
+or Assembly) are tracked in issues.
 
 **Won't the Rust be much bigger than the original?** It shouldn't be. `gate` compares the port's
 lines with the original's and fails above 3x (plus 50 lines for imports and signatures): that usually means hand-writing what a crate already

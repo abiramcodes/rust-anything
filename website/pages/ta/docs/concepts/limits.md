@@ -1,11 +1,11 @@
 ---
 title: "இதால எதைப் பிடிக்க முடியாது"
-description: "Pass ஆகுதுன்னா record ஆன ஒவ்வொரு case-ஐயும் Rust match பண்ணுதுன்னு அர்த்தம், அதுக்கு மேல ஒன்னும் இல்ல. விளிம்புகள் எங்க இருக்குன்னு பாருங்க."
+description: "Pass ஆகுதுன்னா சாதாரணமா record ஆன ஒவ்வொரு case-உம் original கூடவும், known-diffs.jsonl cases அவற்றுக்காக ஆவணப்படுத்தப்பட்ட Rust result கூடவும் match ஆகுதுன்னு அர்த்தம், அதுக்கு மேல ஒன்னும் இல்ல. விளிம்புகள் எங்க இருக்குன்னு பாருங்க."
 ---
 
 # இதால எதைப் பிடிக்க முடியாது
 
-Pass ஆகுதுன்னா record ஆன ஒவ்வொரு case-ஐயும் Rust match பண்ணுதுன்னு அர்த்தம், அதுக்கு மேல ஒன்னும் இல்ல. Rewrites-ல வழக்கமா பிரச்சனை கொடுக்குறது recording-க்கு வெளிய தான் இருக்கும், அதனால விளிம்புகள் எங்க இருக்குன்னு தெரிஞ்சுக்கோங்க:
+Pass ஆகுதுன்னா சாதாரணமா record ஆன ஒவ்வொரு case-உம் original-ஓட recorded output கூட match ஆகுதுன்னும், `known-diffs.jsonl`-ல ஆவணப்படுத்தப்பட்ட cases அவற்றுக்கான Rust result கூட இன்னும் match ஆகுதுன்னும் (அந்த வித்தியாசம் மறைஞ்சு போனா fail ஆகும்) அர்த்தம், அதுக்கு மேல ஒன்னும் இல்ல. Rewrites-ல வழக்கமா பிரச்சனை கொடுக்குறது recording-க்கு வெளிய தான் இருக்கும், அதனால விளிம்புகள் எங்க இருக்குன்னு தெரிஞ்சுக்கோங்க:
 
 - **யாரும் record பண்ணாத inputs.** Generate ஆன cases, traps, original-ஓட test suite (`record --from-tests`) மற்றும் உங்களோட `--inputs` தான் உச்சவரம்பு. உண்மையான inputs-ஐச் சேருங்க (production samples, bug reports); prod-ஐ உடைக்குற user input ஒரு generator யோசிக்கிற ஒன்னா அரிதா தான் இருக்கும்.
 - **நகர்ந்து போன ஒரு original.** `record` unit-ஓட files-க்கான ஒரு fingerprint-ஐ save பண்ணும் (`recorded-from.json`); அப்புறமா original மாறும்போது, நீங்க மறுபடியும் record பண்ற வரைக்கும் `diff` warn பண்ணும் மற்றும் `gate` fail ஆகும் — original முன்னாடி என்ன பண்ணுச்சோ அதுக்கு எதிரா pass ஆகுறதுக்கு பதிலா.

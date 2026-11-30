@@ -1,5 +1,6 @@
 //! `fuzz` finds what the recording missed, and `record --pin-clock` makes clock and random
-//! numbers recordable. Both build a real napi port, so they need `node` and cargo.
+//! numbers recordable. The TS tests build a real napi port (`node` and cargo), and the Python
+//! tests build a real PyO3 port (`python3` and cargo).
 
 mod common;
 
@@ -34,6 +35,43 @@ fn bridged(name: &str, file: &str, source: &str, port: &str) -> (PathBuf, PathBu
         // while they run side by side, and one that plants a bug in `sum3` must not load the
         // `sum3` another test built correctly.
         name: Some(format!("{name}-rs")),
+        force: false,
+        keep: Vec::new(),
+        lang: None,
+        batch: Vec::new(),
+        as_json: Vec::new(),
+        allocator: Default::default(),
+    })
+    .unwrap();
+    std::fs::write(dir.join("src/port.rs"), port).unwrap();
+    bridge::refresh(&dir).unwrap();
+    (repo, dir)
+}
+
+/// A Python repository with one file, bridged with PyO3 into `<repo>/rust/unit`.
+fn bridged_py(
+    name: &str,
+    file: &str,
+    crate_name: &str,
+    source: &str,
+    port: &str,
+) -> (PathBuf, PathBuf) {
+    let repo = std::env::temp_dir().join(format!("rust-anything-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(
+        repo.join("pyproject.toml"),
+        format!("[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n"),
+    )
+    .unwrap();
+    std::fs::write(repo.join(file), source).unwrap();
+    let dir = repo.join("rust/unit");
+    bridge::bridge(&bridge::Options {
+        root: &repo,
+        unit: file,
+        kind: Some(Kind::Pyo3),
+        out: Some(dir.clone()),
+        name: Some(crate_name.into()),
         force: false,
         keep: Vec::new(),
         lang: None,
@@ -308,6 +346,200 @@ fn fuzz_finds_a_mismatch_the_recording_missed_and_keep_makes_gate_fail() {
 }
 
 #[test]
+fn fuzz_finds_a_python_mismatch_the_recording_missed_and_keep_makes_gate_fail() {
+    if !common::have("python3") {
+        return;
+    }
+    let (repo, dir) = bridged_py(
+        "pyfuzz",
+        "pyfuzz_calc.py",
+        "pyfuzz-calc-rs",
+        "def sum3(a: float, b: float, *, c: float) -> float:\n    return float(a) + float(b) + float(c)\n\n\n\
+         def tag(text: str, *, suffix: str = \"!\") -> str:\n    return text + suffix\n",
+        "pub fn sum3(a: f64, b: f64, c: f64) -> Result<f64, String> {\n    \
+         if a > 1.0 && b > 1.0 && c > 1.0 {\n        Ok(a + b)\n    } else {\n        \
+         Ok(a + b + c)\n    }\n}\n\n\
+         pub fn tag(text: String, suffix: String) -> Result<String, String> {\n    \
+         Ok(format!(\"{text}{suffix}\"))\n}\n",
+    );
+    record(&dir, 2);
+    harness::build(&dir).unwrap();
+    let recorded = diff(&dir);
+    assert_eq!(recorded.failed, 0, "{:?}", recorded.mismatches);
+    assert!(behavior(&dir), "the recorded cases all match");
+    let before = std::fs::read_to_string(dir.join(harness::CASES)).unwrap();
+    assert!(before.contains("\"kwargs\""), "{before}");
+
+    let fuzz = |extra: &[&str]| {
+        let out = Command::new(CLI)
+            .args(["fuzz", "--seed", "7", "--cases", "100", "--json"])
+            .args(extra)
+            .arg(&dir)
+            .output()
+            .unwrap();
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&out.stderr)));
+        (out.status.code(), report)
+    };
+    let (code, found) = fuzz(&[]);
+    assert_eq!(code, Some(1), "{found}");
+    assert_eq!(found["seed"], 7);
+    let failed = found["failed"].as_u64().unwrap();
+    assert!(failed > 0, "{found}");
+    assert!(
+        found["mismatches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["fn"] == "sum3"),
+        "{found}"
+    );
+    assert_eq!(found["kept"], 0);
+    assert_eq!(
+        std::fs::read_to_string(dir.join(harness::CASES)).unwrap(),
+        before,
+        "fuzz without --keep leaves the recording as it was"
+    );
+
+    let (_, again) = fuzz(&[]);
+    assert_eq!(again["failed"], found["failed"], "a seed replays");
+    assert_eq!(again["passed"], found["passed"], "a seed replays");
+    assert_eq!(again["cases"], found["cases"], "a seed replays");
+
+    let (code, kept) = fuzz(&["--keep"]);
+    assert_eq!(code, Some(1));
+    assert_eq!(kept["kept"].as_u64().unwrap(), failed, "{kept}");
+    let after = std::fs::read_to_string(dir.join(harness::CASES)).unwrap();
+    assert!(after.starts_with(&before));
+    let appended: Vec<&str> = after[before.len()..]
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    assert_eq!(appended.len(), usize::try_from(failed).unwrap(), "{after}");
+    for line in &appended {
+        let case: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_eq!(case["fn"], "sum3", "{line}");
+        assert!(
+            case["kwargs"]
+                .as_object()
+                .is_some_and(|k| k.contains_key("c")),
+            "kept kwargs case should preserve keyword-only parameter: {line}"
+        );
+    }
+
+    let replayed = diff(&dir);
+    assert_eq!(
+        replayed.failed,
+        usize::try_from(failed).unwrap(),
+        "{:?}",
+        replayed.mismatches
+    );
+    assert!(
+        replayed.mismatches.iter().all(|m| m["fn"] == "sum3"),
+        "{:?}",
+        replayed.mismatches
+    );
+    assert!(!behavior(&dir), "gate checks the kept cases");
+
+    let log = rust_anything::audit::read(&repo).unwrap();
+    let gates: Vec<_> = log.entries.iter().filter(|e| e.change == "gate").collect();
+    assert_eq!(gates.len(), 2, "{:?}", log.entries);
+    assert!(
+        gates
+            .iter()
+            .all(|e| e.crate_dir.as_deref() == Some("rust/unit"))
+    );
+    let cases = |e: &rust_anything::audit::Entry| e.cases.map(|c| (c.matched, c.total));
+    let (matched, total) = cases(gates[0]).unwrap();
+    assert_eq!(matched, total, "{:?}", gates[0]);
+    let (matched, total) = cases(gates[1]).unwrap();
+    assert_eq!(
+        total - matched,
+        usize::try_from(failed).unwrap(),
+        "{:?}",
+        gates[1]
+    );
+    let result = gates[1].gate.as_ref().unwrap();
+    assert!(!result.passed);
+    assert!(result.failed.iter().any(|f| f == "behavior"), "{result:?}");
+
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
+fn fuzz_keeps_python_kwargs_cases_with_same_positional_args() {
+    if !common::have("python3") {
+        return;
+    }
+    let (repo, dir) = bridged_py(
+        "pyfuzz-kw",
+        "pyfuzz_kw.py",
+        "pyfuzz-kw-rs",
+        "def pick(flag: bool, *, a: float, b: float) -> float:\n    \
+         return float(a) + float(b) if flag else float(a) - float(b)\n",
+        "pub fn pick(flag: bool, a: f64, b: f64) -> Result<f64, String> {\n    \
+         Ok(if flag { a + b } else { a - b })\n}\n",
+    );
+    record(&dir, 4);
+    harness::build(&dir).unwrap();
+    let before = std::fs::read_to_string(dir.join(harness::CASES)).unwrap();
+
+    let out = Command::new(CLI)
+        .args([
+            "fuzz",
+            "--seed",
+            "7",
+            "--cases",
+            "20",
+            "--keep=all",
+            "--json",
+        ])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&out.stderr)));
+    assert_eq!(out.status.code(), Some(0), "{report}");
+    assert_eq!(report["failed"], 0, "{report}");
+    let cases = report["cases"].as_u64().unwrap();
+    assert!(
+        cases >= 10,
+        "expected fresh kwargs cases to survive dedup: {report}"
+    );
+    assert_eq!(report["kept"].as_u64().unwrap(), cases, "{report}");
+
+    let after = std::fs::read_to_string(dir.join(harness::CASES)).unwrap();
+    assert!(after.starts_with(&before));
+    let appended: Vec<&str> = after[before.len()..]
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    assert_eq!(appended.len(), usize::try_from(cases).unwrap(), "{after}");
+    let mut by_pos = [0usize; 2];
+    for line in &appended {
+        let case: serde_json::Value = serde_json::from_str(line).unwrap();
+        assert_eq!(case["fn"], "pick", "{line}");
+        assert!(
+            case["kwargs"]
+                .as_object()
+                .is_some_and(|k| k.contains_key("a") && k.contains_key("b")),
+            "{line}"
+        );
+        if case["args"] == serde_json::json!([true]) {
+            by_pos[0] += 1;
+        } else if case["args"] == serde_json::json!([false]) {
+            by_pos[1] += 1;
+        }
+    }
+    assert!(
+        by_pos.into_iter().max().unwrap_or(0) >= 2,
+        "expected multiple kwargs cases with the same positional args: {by_pos:?}"
+    );
+
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
 fn a_fuzz_run_with_no_fresh_cases_says_so_instead_of_reading_like_a_pass() {
     if !common::have("node") {
         return;
@@ -376,6 +608,102 @@ fn pinned_clock_and_random_numbers_are_recorded_and_matched_by_a_rust_port() {
     assert_eq!(first.pinned, Some(rust_anything::pin::Pin::default()));
     let cases = std::fs::read_to_string(dir.join(harness::CASES)).unwrap();
     assert!(cases.contains("@1700000000000/1700000000000#"), "{cases}");
+    record(&dir, 20);
+    assert_eq!(
+        std::fs::read_to_string(dir.join(harness::CASES)).unwrap(),
+        cases,
+        "a pinned recording is the same every time"
+    );
+
+    harness::build(&dir).unwrap();
+    let matched = diff(&dir);
+    assert_eq!(matched.failed, 0, "{:?}", matched.mismatches);
+    assert!(matched.total > 20);
+    let fmt = Command::new("cargo")
+        .arg("fmt")
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    assert!(fmt.success());
+    let gate = rust_anything::gate::gate(&dir, &[]).unwrap();
+    assert!(gate.passed, "{:?}", gate.checks);
+
+    rust_anything::pin::set(&dir, false).unwrap();
+    assert!(!dir.join(rust_anything::pin::FILE).exists());
+    std::fs::remove_dir_all(&repo).unwrap();
+}
+
+#[test]
+fn pinned_clock_and_random_numbers_are_recorded_and_matched_by_a_python_port() {
+    if !common::have("python3") {
+        return;
+    }
+    let (repo, dir) = bridged_py(
+        "pypinned",
+        "pypinned_stamp.py",
+        "pypinned-stamp-rs",
+        "import random\n\
+         import time as time_mod\n\
+         from datetime import date, datetime, timezone\n\
+         from time import time\n\n\n\
+         def stamp(utc: bool) -> str:\n    \
+         n = int(random.random() * 1_000_000)\n    \
+         t1 = int(time_mod.time())\n    \
+         t2 = int(time())\n    \
+         dt_utc = datetime.now(timezone.utc).isoformat()\n    \
+         dt_naive = datetime.now().isoformat()\n    \
+         today = date.today().isoformat()\n    \
+         return f\"{utc}@{t1}/{t2}|{dt_utc}|{dt_naive}|{today}#{n}\"\n\n\n\
+         def roll(low: int, high: int) -> int:\n    \
+         if low < 0 or high < low or high > 1_000_000:\n        \
+         return 0\n    \
+         span = high - low + 1\n    \
+         return int(random.random() * span) + random.randint(low, high)\n",
+        "mod pinned;\n\n\
+         fn utc_parts(secs: i64) -> [i64; 6] {\n    \
+         let days = secs.div_euclid(86_400);\n    \
+         let rem = secs.rem_euclid(86_400);\n    \
+         let z = days + 719_468;\n    \
+         let era = z.div_euclid(146_097);\n    \
+         let doe = z - era * 146_097;\n    \
+         let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;\n    \
+         let y = yoe + era * 400;\n    \
+         let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);\n    \
+         let mp = (5 * doy + 2) / 153;\n    \
+         let d = doy - (153 * mp + 2) / 5 + 1;\n    \
+         let m = if mp < 10 { mp + 3 } else { mp - 9 };\n    \
+         let year = y + i64::from(m <= 2);\n    \
+         [year, m, d, rem / 3_600, (rem % 3_600) / 60, rem % 60]\n}\n\n\
+         pub fn stamp(utc: bool) -> Result<String, String> {\n    \
+         let n = (pinned::random() * 1_000_000.0).floor() as i64;\n    \
+         let t1 = pinned::now_secs() as i64;\n    \
+         let t2 = (pinned::now_ms() / 1_000.0) as i64;\n    \
+         let [year, month, day, hour, minute, second] = utc_parts(t2);\n    \
+         let dt_naive = format!(\"{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}\");\n    \
+         let dt_utc = format!(\"{dt_naive}+00:00\");\n    \
+         let today = format!(\"{year:04}-{month:02}-{day:02}\");\n    \
+         let flag = if utc { \"True\" } else { \"False\" };\n    \
+         Ok(format!(\"{flag}@{t1}/{t2}|{dt_utc}|{dt_naive}|{today}#{n}\"))\n}\n\n\
+         pub fn roll(low: i64, high: i64) -> Result<i64, String> {\n    \
+         if !(0..=1_000_000).contains(&high) || !(0..=high).contains(&low) {\n        \
+         return Ok(0);\n    \
+         }\n    \
+         let span = high - low + 1;\n    \
+         let first = (pinned::random() * span as f64).floor() as i64;\n    \
+         let second = low + pinned::randbelow(span as u64) as i64;\n    \
+         Ok(first + second)\n}\n",
+    );
+    let helper = rust_anything::pin::set(&dir, true).unwrap();
+    assert_eq!(helper, Some(dir.join(rust_anything::pin::HELPER)));
+    let first = record(&dir, 20);
+    assert_eq!(first.pinned, Some(rust_anything::pin::Pin::default()));
+    let cases = std::fs::read_to_string(dir.join(harness::CASES)).unwrap();
+    assert!(
+        cases.contains(
+            "@1700000000/1700000000|2023-11-14T22:13:20+00:00|2023-11-14T22:13:20|2023-11-14#"
+        ),
+        "{cases}"
+    );
     record(&dir, 20);
     assert_eq!(
         std::fs::read_to_string(dir.join(harness::CASES)).unwrap(),

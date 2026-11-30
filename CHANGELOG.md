@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Python (PyO3) end-to-end tests for `fuzz` (with `kwargs`, `--keep` and `gate`) and
+  `record --pin-clock` (`time.time`, `datetime.now`, `date.today`, `random.random`,
+  `random.randint`), a `fuzz` and `held-out` dedup fix so fresh `kwargs` cases sharing positional
+  arguments are not dropped, and `TZ=UTC` documented in `record --help` and `docs/how-it-works.md`
+  (#1060, #1061 by @abiramcodes).
 - An interrupted `fuzz` round (Ctrl-C, a killed process) no longer leaves its cases in
   `cases.jsonl`: the next `record`, `diff`, `fuzz` or `gate` puts the recording back and says so
   (#1053, #1084 by @jay23606).

@@ -310,9 +310,30 @@ fn key(name: &Value, args: &Value) -> String {
     serde_json::to_string(&(norm(name), norm(args))).unwrap_or_default()
 }
 
-/// The keys a case can be reported under by the language drivers' mismatches: the function
-/// and its arguments (with keyword arguments appended, as Ruby shows them), or the class with
-/// its constructor arguments and calls.
+fn non_empty_kwargs(c: &Value) -> Option<&Value> {
+    c.get("kwargs")
+        .filter(|k| k.as_object().is_some_and(|o| !o.is_empty()))
+}
+
+/// Structural identity used to deduplicate cases in `seen`, keeping positional `args` and
+/// `kwargs` separate so calls with different argument styles stay distinct.
+fn case_id(c: &Value) -> String {
+    if let Some(class) = c.get("class") {
+        return serde_json::to_string(&("class", norm(class), norm(&c["ctor"]), norm(&c["calls"])))
+            .unwrap_or_default();
+    }
+    serde_json::to_string(&(
+        "fn",
+        norm(&c["fn"]),
+        norm(&c["args"]),
+        non_empty_kwargs(c).map(norm),
+    ))
+    .unwrap_or_default()
+}
+
+/// The key a case is reported under by the language drivers' mismatches: the function and its
+/// arguments (with non-empty keyword arguments appended, as Python and Ruby show them), or the
+/// class with its constructor arguments and calls.
 fn case_keys(c: &Value) -> Vec<String> {
     if let Some(class) = c.get("class") {
         return vec![key(
@@ -320,17 +341,12 @@ fn case_keys(c: &Value) -> Vec<String> {
             &Value::Array(vec![c["ctor"].clone(), c["calls"].clone()]),
         )];
     }
-    let mut keys = vec![key(&c["fn"], &c["args"])];
-    if let (Some(args), Some(kwargs)) = (
-        c["args"].as_array(),
-        c.get("kwargs")
-            .filter(|k| k.as_object().is_some_and(|o| !o.is_empty())),
-    ) {
+    if let (Some(args), Some(kwargs)) = (c["args"].as_array(), non_empty_kwargs(c)) {
         let mut shown = args.clone();
         shown.push(kwargs.clone());
-        keys.push(key(&c["fn"], &Value::Array(shown)));
+        return vec![key(&c["fn"], &Value::Array(shown))];
     }
-    keys
+    vec![key(&c["fn"], &c["args"])]
 }
 
 fn lines(text: &str) -> impl Iterator<Item = (&str, Value)> {
@@ -437,10 +453,7 @@ pub fn fuzz(opts: &FuzzOptions) -> Result<FuzzOutcome> {
     let recording = crate_dir.join(CASES);
     let original = std::fs::read_to_string(&recording).unwrap_or_default();
     let recorded: Vec<Value> = lines(&original).map(|(_, c)| c).collect();
-    let mut seen: HashSet<String> = recorded
-        .iter()
-        .filter_map(|c| case_keys(c).into_iter().next())
-        .collect();
+    let mut seen: HashSet<String> = recorded.iter().map(case_id).collect();
     let (record_opts, diff_opts) = drivers(
         &crate_dir,
         opts.cases,
@@ -474,12 +487,7 @@ pub fn fuzz(opts: &FuzzOptions) -> Result<FuzzOutcome> {
             let fresh: Vec<Value> = generated
                 .cases
                 .into_iter()
-                .filter(|c| {
-                    case_keys(c)
-                        .into_iter()
-                        .next()
-                        .is_some_and(|k| seen.insert(k))
-                })
+                .filter(|c| seen.insert(case_id(c)))
                 .collect();
             if fresh.is_empty() {
                 // This round's seed made nothing new. With a time budget the next round has
@@ -867,8 +875,9 @@ fn perturbed_cases(
                 continue;
             };
             let args = Value::Array(args);
-            if seen.insert(key(&Value::String(f.name.clone()), &args)) {
-                cases.push(serde_json::json!({ "fn": f.name, "module": module, "args": args }));
+            let case = serde_json::json!({ "fn": f.name, "module": module, "args": args });
+            if seen.insert(case_id(&case)) {
+                cases.push(case);
                 made += 1;
             }
         }
@@ -895,9 +904,7 @@ pub fn held_out(opts: &HeldOutOptions) -> Result<HeldOutOutcome> {
     let seed = opts.seed.unwrap_or_else(random_seed);
     let recording = crate_dir.join(CASES);
     let original = std::fs::read_to_string(&recording).unwrap_or_default();
-    let mut seen: HashSet<String> = lines(&original)
-        .filter_map(|(_, c)| case_keys(&c).into_iter().next())
-        .collect();
+    let mut seen: HashSet<String> = lines(&original).map(|(_, c)| case_id(&c)).collect();
     let (record_opts, diff_opts) = drivers(&crate_dir, opts.cases, None, opts.node_args, false);
     let mut outcome = HeldOutOutcome {
         seed,
@@ -914,7 +921,7 @@ pub fn held_out(opts: &HeldOutOptions) -> Result<HeldOutOutcome> {
     let recorded: Vec<Value> = lines(&original).map(|(_, c)| c).collect();
     let generated = harness::generate_cases_salted(&record_opts, &manifest, salt, &recorded)?;
     let signatures = Signatures::of(&manifest);
-    let mut fresh_keys = HashSet::new();
+    let mut fresh_ids = HashSet::new();
     let mut cases: Vec<Value> = generated
         .cases
         .into_iter()
@@ -924,13 +931,12 @@ pub fn held_out(opts: &HeldOutOptions) -> Result<HeldOutOutcome> {
             fits
         })
         .filter(|c| {
-            case_keys(c).into_iter().next().is_some_and(|k| {
-                let new = seen.insert(k.clone());
-                if new {
-                    fresh_keys.insert(k);
-                }
-                new
-            })
+            let id = case_id(c);
+            let new = seen.insert(id.clone());
+            if new {
+                fresh_ids.insert(id);
+            }
+            new
         })
         .collect();
     cases.extend(perturbed_cases(
@@ -960,9 +966,8 @@ pub fn held_out(opts: &HeldOutOptions) -> Result<HeldOutOutcome> {
         .map(|m| key(&m["fn"], &m["args"]))
         .collect();
     for (_, c) in lines(&ran) {
-        let keys = case_keys(&c);
-        let failed = keys.iter().any(|k| failing.contains(k));
-        if keys.iter().any(|k| fresh_keys.contains(k)) {
+        let failed = case_keys(&c).iter().any(|k| failing.contains(k));
+        if fresh_ids.contains(&case_id(&c)) {
             outcome.fresh += 1;
             outcome.fresh_failed += usize::from(failed);
         } else {
@@ -1028,6 +1033,32 @@ mod tests {
             case_keys(&class),
             vec![key(&reported["fn"], &reported["args"])]
         );
+    }
+
+    #[test]
+    fn kwargs_cases_with_identical_positional_args_have_distinct_keys() {
+        let first = json!({ "fn": "f", "args": [1], "kwargs": { "c": 2 } });
+        let second = json!({ "fn": "f", "args": [1], "kwargs": { "c": 3 } });
+        let positional_dict = json!({ "fn": "f", "args": [1, { "c": 2 }] });
+        let empty = json!({ "fn": "f", "args": [1], "kwargs": {} });
+        let absent = json!({ "fn": "f", "args": [1] });
+
+        assert_eq!(
+            case_keys(&first),
+            vec![key(&json!("f"), &json!([1, { "c": 2 }]))]
+        );
+        assert_eq!(
+            case_keys(&second),
+            vec![key(&json!("f"), &json!([1, { "c": 3 }]))]
+        );
+        assert_ne!(case_keys(&first).first(), case_keys(&second).first());
+        assert_ne!(case_keys(&first).first(), case_keys(&absent).first());
+        assert_eq!(case_keys(&empty), case_keys(&absent));
+
+        assert_ne!(case_id(&first), case_id(&second));
+        assert_ne!(case_id(&first), case_id(&positional_dict));
+        assert_ne!(case_id(&first), case_id(&absent));
+        assert_eq!(case_id(&empty), case_id(&absent));
     }
 
     #[test]
@@ -1422,5 +1453,45 @@ mod tests {
             "{why}"
         );
         assert!(why.contains("Python"), "{why}");
+    }
+
+    #[test]
+    fn perturbed_cases_deduplicates_with_case_id_and_keeps_kwargs_separate() {
+        let manifest: Manifest = serde_json::from_value(json!({
+            "schema": "1",
+            "root": ".",
+            "unit": "flip.py",
+            "language": "python",
+            "kind": "pyo3",
+            "crate_name": "flip-rs",
+            "exports": [{
+                "name": "flip",
+                "file": "flip.py",
+                "line": 1,
+                "params": [{ "name": "flag", "ts_type": "boolean", "optional": false, "rest": false }],
+                "returns": "boolean",
+                "is_async": false
+            }]
+        }))
+        .unwrap();
+        let signatures = Signatures::of(&manifest);
+        let recorded = "{\"fn\":\"flip\",\"args\":[true],\"ok\":false}\n";
+
+        let mut blocked = HashSet::from([
+            case_id(&json!({ "fn": "flip", "args": [true] })),
+            case_id(&json!({ "fn": "flip", "args": [false] })),
+        ]);
+        assert!(
+            perturbed_cases(recorded, &manifest, &signatures, 1, 7, &mut blocked).is_empty(),
+            "positional case already in seen is not regenerated"
+        );
+
+        let mut kwargs_only = HashSet::from([
+            case_id(&json!({ "fn": "flip", "args": [true] })),
+            case_id(&json!({ "fn": "flip", "args": [false], "kwargs": { "k": 1 } })),
+        ]);
+        let generated = perturbed_cases(recorded, &manifest, &signatures, 1, 7, &mut kwargs_only);
+        assert_eq!(generated.len(), 1, "{generated:?}");
+        assert_eq!(generated[0]["args"], json!([false]));
     }
 }

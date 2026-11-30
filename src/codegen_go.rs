@@ -20,16 +20,58 @@ pub fn results(f: &ExportedFn) -> (Vec<String>, bool) {
 }
 
 /// The port type of a Go type whose range `i64` cannot hold (`uint64`, `uint`, `uintptr`), alone
-/// or as the items of a slice; `None` for every other type.
+/// or as the items of a slice or a fixed-size array; `None` for every other type.
 pub fn unsigned_port_type(go: &str) -> Option<String> {
     match go.trim() {
         "uint64" | "uint" => Some("u64".into()),
         "uintptr" => Some("usize".into()),
         go => go
             .strip_prefix("[]")
+            .or_else(|| fixed_array(go).map(|(_, item)| item))
             .and_then(unsigned_port_type)
             .map(|item| format!("Vec<{item}>")),
     }
+}
+
+/// The length and item type of a Go fixed-size array (`[4]int` is `(4, "int")`); `None` for a
+/// slice or any other type. The length has to be an integer literal, read as Go reads it.
+pub fn fixed_array(go: &str) -> Option<(usize, &str)> {
+    let (len, item) = go.trim().strip_prefix('[')?.split_once(']')?;
+    Some((go_int_literal(len.trim())?, item.trim()))
+}
+
+/// A Go integer literal: decimal, `0x`/`0o`/`0b`, or octal with a leading `0` (`010` is 8), with
+/// `_` between digits; `None` for anything else, a named constant included.
+fn go_int_literal(text: &str) -> Option<usize> {
+    let lower = text.to_ascii_lowercase();
+    let (digits, radix) = if let Some(rest) = lower.strip_prefix("0x") {
+        (rest, 16)
+    } else if let Some(rest) = lower.strip_prefix("0o") {
+        (rest, 8)
+    } else if let Some(rest) = lower.strip_prefix("0b") {
+        (rest, 2)
+    } else if lower.len() > 1 && lower.starts_with('0') {
+        (&lower[1..], 8)
+    } else {
+        (lower.as_str(), 10)
+    };
+    // One `_` may follow a base prefix (`0x_FF`, `0_17`); a decimal cannot start with one.
+    let digits = match radix {
+        10 => digits,
+        _ => digits.strip_prefix('_').unwrap_or(digits),
+    };
+    if digits.is_empty()
+        || digits.starts_with('_')
+        || digits.ends_with('_')
+        || digits.contains("__")
+    {
+        return None;
+    }
+    let digits = digits.replace('_', "");
+    if !digits.chars().all(|c| c.is_digit(radix)) {
+        return None;
+    }
+    usize::from_str_radix(&digits, radix).ok()
 }
 
 fn split_top(text: &str) -> Vec<String> {
@@ -149,6 +191,10 @@ pub fn package_name(m: &Manifest) -> String {
         .iter()
         .find_map(|s| crate::lang::go::package_name(s))
         .unwrap_or_else(|| "port".into())
+}
+
+pub(crate) fn sentinel_errors_for(m: &Manifest) -> Vec<crate::lang::go::SentinelError> {
+    crate::lang::go::sentinel_errors(&sentinel_sources(m))
 }
 
 /// The Go sources of the unit selected for the active Go build target (excludes other-OS/arch
@@ -414,6 +460,27 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 		*fs = out
 		return nil
 	}
+	// A fixed-size array: encoding/json pads a short list with zero values and drops the items of
+	// a long one past the end, so a wrong length would reach the call as a different argument.
+	// Only a list of exactly its length decodes, item by item for the markers above.
+	if rv := reflect.ValueOf(target); rv.Kind() == reflect.Pointer && rv.Elem().Kind() == reflect.Array {
+		var items []json.RawMessage
+		if len(raw) == 0 || raw[0] != '[' {
+			return errors.New("a fixed-size array needs a list")
+		}
+		if err := json.Unmarshal(raw, &items); err != nil {
+			return err
+		}
+		if len(items) != rv.Elem().Len() {
+			return errors.New("a list of the wrong length for a fixed-size array")
+		}
+		for i, item := range items {
+			if err := rustAnythingDecode(item, rv.Elem().Index(i).Addr().Interface()); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if len(raw) == 0 {
 		raw = json.RawMessage("null")
 	}
@@ -422,6 +489,15 @@ func rustAnythingDecode(raw json.RawMessage, target any) error {
 
 // rustAnythingEncode marks the floats JSON cannot carry.
 func rustAnythingEncode(v any) any {
+	// A fixed-size array, item by item: rustAnythingDecode reads markers in one, so a NaN that
+	// reached the original's call must reach the port's too instead of failing json.Marshal.
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Array {
+		items := make([]any, rv.Len())
+		for i := range items {
+			items[i] = rustAnythingEncode(rv.Index(i).Interface())
+		}
+		return items
+	}
 	var f float64
 	switch x := v.(type) {
 	case float64:
@@ -458,8 +534,8 @@ pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> String {
     let extra_imports = match (sentinels.is_empty(), any_effects) {
         (true, false) => "",
         (false, false) => "\t\"fmt\"\n\t\"strings\"\n",
-        (true, true) => "\t\"os\"\n\t\"reflect\"\n",
-        (false, true) => "\t\"fmt\"\n\t\"os\"\n\t\"reflect\"\n\t\"strings\"\n",
+        (true, true) => "\t\"os\"\n",
+        (false, true) => "\t\"fmt\"\n\t\"os\"\n\t\"strings\"\n",
     };
     let mut out = format!(
         "// Package {pkg} is the Rust port of `{unit}`, generated by rust-anything: the same API, each\n\
@@ -469,7 +545,7 @@ pub fn wrapper(m: &Manifest, api: &crate::codegen::PortApi) -> String {
          #include <stdbool.h>\n#include <stdint.h>\n#include <stdlib.h>\n\
          char *rust_anything_call(const char *name, const char *args);\n\
          void rust_anything_free(char *ptr);\n{typed_c}*/\nimport \"C\"\n\n\
-         import (\n\t\"encoding/binary\"\n\t\"encoding/json\"\n\t\"errors\"\n{extra_imports}\t\"math\"\n\t\"runtime\"\n\t\"sync\"\n\t\"unsafe\"\n)\n\nvar _ = binary.LittleEndian\nvar _ = runtime.KeepAlive\nvar _ sync.RWMutex\n",
+         import (\n\t\"encoding/binary\"\n\t\"encoding/json\"\n\t\"errors\"\n{extra_imports}\t\"math\"\n\t\"reflect\"\n\t\"runtime\"\n\t\"sync\"\n\t\"unsafe\"\n)\n\nvar _ = binary.LittleEndian\nvar _ = runtime.KeepAlive\nvar _ sync.RWMutex\n",
         pkg = package_name(m),
         unit = m.unit,
         typed_c = typed_prototypes(m, api),
@@ -2294,6 +2370,44 @@ pub fn shadow(m: &Manifest, original: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_fixed_size_array() {
+        assert_eq!(fixed_array("[4]int"), Some((4, "int")));
+        assert_eq!(fixed_array(" [32]byte "), Some((32, "byte")));
+        assert_eq!(fixed_array("[2][]string"), Some((2, "[]string")));
+        for not_one in ["[]int", "[N]int", "[]", "int", "map[string]int", "[Int]"] {
+            assert_eq!(fixed_array(not_one), None, "{not_one}");
+        }
+        // The length is a Go integer literal: `010` is octal, as Go reads it.
+        for (literal, len) in [
+            ("10", 10),
+            ("010", 8),
+            ("0_17", 15),
+            ("0o17", 15),
+            ("0x10", 16),
+            ("0X_1f", 31),
+            ("0b101", 5),
+            ("1_000", 1000),
+            ("0", 0),
+        ] {
+            assert_eq!(
+                fixed_array(&format!("[{literal}]int")),
+                Some((len, "int")),
+                "{literal}"
+            );
+        }
+        for not_a_literal in ["_1", "1_", "1__0", "08", "0x", "0b2", "1e2"] {
+            assert_eq!(
+                fixed_array(&format!("[{not_a_literal}]int")),
+                None,
+                "{not_a_literal}"
+            );
+        }
+        // A `[N]uint64` keeps the upper half of the range, as a `[]uint64` does.
+        assert_eq!(unsigned_port_type("[2]uint64").as_deref(), Some("Vec<u64>"));
+        assert_eq!(unsigned_port_type("[2]int"), None);
+    }
 
     #[test]
     fn go_codegen_reserves_its_own_bindings() {

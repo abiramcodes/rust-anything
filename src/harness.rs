@@ -143,6 +143,9 @@ pub struct DiffOutcome {
     /// The port version it ran on ([`crate::state::port_version`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<String>,
+    /// Custom batch index checks (`port::<Fn>Index::run` and `rank`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub batches: Vec<crate::batch_check::BatchDiff>,
 }
 
 /// Stamps a diff of the crate's own port and saves it as `.rust-anything/last-diff.json`, with
@@ -155,6 +158,13 @@ fn keep_last(crate_dir: &Path, outcome: &mut DiffOutcome) {
     if let Ok(mut saved) = serde_json::to_value(&*outcome) {
         if let Some(m) = saved["mismatches"].as_array_mut() {
             m.truncate(SHOWN_MISMATCHES);
+        }
+        if let Some(batches) = saved.get_mut("batches").and_then(Value::as_array_mut) {
+            for b in batches {
+                if let Some(m) = b.get_mut("mismatches").and_then(Value::as_array_mut) {
+                    m.truncate(SHOWN_MISMATCHES);
+                }
+            }
         }
         crate::state::save(crate_dir, crate::state::LAST_DIFF, &saved);
     }
@@ -1610,6 +1620,9 @@ pub fn diff(opts: &DiffOptions) -> Result<DiffOutcome> {
     }
     let mut outcome = diff_full(opts)?;
     outcome.mismatches.truncate(SHOWN_MISMATCHES);
+    for b in &mut outcome.batches {
+        b.mismatches.truncate(SHOWN_MISMATCHES);
+    }
     Ok(outcome)
 }
 
@@ -1621,6 +1634,32 @@ pub fn diff_full(opts: &DiffOptions) -> Result<DiffOutcome> {
         "no recorded cases to compare; run `rust-anything record` first"
     );
     if opts.module.is_none() {
+        outcome.batches = crate::batch_check::run_or_report(
+            opts.crate_dir,
+            opts.float_tolerance,
+            opts.ignore_key_order,
+        );
+        let batch_used: std::collections::HashSet<usize> = outcome
+            .batches
+            .iter()
+            .flat_map(|b| b.used_known_diffs.iter().copied())
+            .collect();
+        if !batch_used.is_empty()
+            && let Ok(known_entries) = crate::recording::known_diffs(opts.crate_dir)
+        {
+            for idx in batch_used {
+                if let Some(e) = known_entries.get(idx) {
+                    let needle = serde_json::json!({
+                        "fn": e["fn"],
+                        "args": e["args"],
+                        "reason": e["reason"],
+                    });
+                    if let Some(pos) = outcome.stale_known.iter().position(|s| s == &needle) {
+                        outcome.stale_known.remove(pos);
+                    }
+                }
+            }
+        }
         outcome.trend = crate::recording::track(opts.crate_dir, outcome.passed, outcome.total);
         keep_last(opts.crate_dir, &mut outcome);
     }
@@ -2253,6 +2292,36 @@ pub fn trap_args(
             continue;
         }
         let t = param_type(p);
+        if let (Some((n, _)), RType::Vec(item), Value::Array(items)) =
+            (fixed_array_param(p), &t, &base[i])
+            && items.len() == n
+        {
+            // Each trap of the item type in the first slot, the length kept...
+            let mut values: Vec<Value> = if n == 0 || item.contains_json() {
+                Vec::new()
+            } else {
+                trap_values(item)
+                    .into_iter()
+                    .map(|v| {
+                        let mut a = items.clone();
+                        a[0] = v;
+                        Value::Array(a)
+                    })
+                    .collect()
+            };
+            // ...and one list an item too long, which the driver refuses rather than cut.
+            let mut long = items.clone();
+            long.push(items.first().cloned().unwrap_or(json!(0)));
+            values.push(Value::Array(long));
+            for v in values {
+                if base[i] != v {
+                    let mut args = base.to_vec();
+                    args[i] = v;
+                    out.push(args);
+                }
+            }
+            continue;
+        }
         let structured = t.contains_json() && !matches!(t, RType::Json);
         let any = matches!(p.ts_type.trim(), "any" | "unknown" | "object" | "Object");
         if structured || (matches!(t, RType::Json) && !any) {
@@ -2271,6 +2340,38 @@ pub fn trap_args(
         }
     }
     out
+}
+
+/// The values a Go integer type holds, where they are fewer than an `i64`'s (`byte` is 0..=255).
+/// `uint64` and `uint` are capped at `i64::MAX`, the largest value the generator draws.
+fn go_int_range(go: &str) -> Option<(i64, i64)> {
+    Some(match go.trim() {
+        "int8" => (i64::from(i8::MIN), i64::from(i8::MAX)),
+        "int16" => (i64::from(i16::MIN), i64::from(i16::MAX)),
+        "int32" | "rune" => (i64::from(i32::MIN), i64::from(i32::MAX)),
+        "uint8" | "byte" => (0, i64::from(u8::MAX)),
+        "uint16" => (0, i64::from(u16::MAX)),
+        "uint32" => (0, i64::from(u32::MAX)),
+        "uint64" | "uint" | "uintptr" => (0, i64::MAX),
+        _ => return None,
+    })
+}
+
+/// `v` itself when `range` holds it, else `v` wrapped into `range`, so a draw keeps its spread.
+fn fold_into(v: i64, (lo, hi): (i64, i64)) -> i64 {
+    if (lo..=hi).contains(&v) {
+        return v;
+    }
+    let span = i128::from(hi) - i128::from(lo) + 1;
+    let folded = i128::from(lo) + (i128::from(v) - i128::from(lo)).rem_euclid(span);
+    i64::try_from(folded).unwrap_or(lo)
+}
+
+/// The length and item type of a parameter whose native type is a Go fixed-size array (`[4]int`).
+fn fixed_array_param(p: &crate::ts::exports::Param) -> Option<(usize, &str)> {
+    p.native_type
+        .as_deref()
+        .and_then(crate::codegen_go::fixed_array)
 }
 
 /// Edge cases for C pointer parameters: buffers as hex text (`bytes`, `buffer`) or a size of
@@ -2434,6 +2535,29 @@ fn args_for(
             _ => {}
         }
         let t = param_type(p);
+        // A Go fixed-size array takes exactly its length of items; the wrong lengths are traps.
+        if let (Some((n, native_item)), RType::Vec(item)) = (fixed_array_param(p), &t) {
+            let item_ts = p.ts_type.strip_suffix("[]").unwrap_or(&p.ts_type);
+            let item_ts = item_ts.trim_start_matches('(').trim_end_matches(')');
+            let range = go_int_range(native_item);
+            args.push(Value::Array(
+                (0..n)
+                    .map(|_| {
+                        if item.contains_json() {
+                            shaped(&shape::parse(item_ts), types, rng, 0)
+                        } else if let (Some(range), Some(v)) = (range, value(item, rng).as_i64()) {
+                            // One item out of a `byte`'s range would make Go refuse the whole
+                            // list, and with 32 of them nearly every list would be refused.
+                            json!(fold_into(v, range))
+                        } else {
+                            value(item, rng)
+                        }
+                    })
+                    .collect(),
+            ));
+            required = args.len();
+            continue;
+        }
         // Structured parameters: values that fit the TS type, and now and then a value
         // that does not, so error paths get recorded too.
         let structured = |rng: &mut Rng| {
@@ -3769,6 +3893,81 @@ writeFileSync(outPath, JSON.stringify(summary, null, 2))
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_go_fixed_size_array_gets_its_length_and_one_wrong_length_trap() {
+        let f = crate::ts::exports::ExportedFn {
+            name: "Rev".into(),
+            params: vec![crate::ts::exports::Param {
+                name: "a".into(),
+                ts_type: "int[]".into(),
+                native_type: Some("[4]int".into()),
+                ..Default::default()
+            }],
+            returns: "int[]".into(),
+            ..Default::default()
+        };
+        let cases = super::generate(&f, 50, &[]);
+        assert!(!cases.is_empty());
+        for case in &cases {
+            assert_eq!(case[0].as_array().map(Vec::len), Some(4), "{case}");
+        }
+        let base = cases[0].as_array().unwrap().clone();
+        let traps = super::trap_args(&f.params, &base, false);
+        let lengths: Vec<usize> = traps
+            .iter()
+            .map(|args| args[0].as_array().map_or(0, Vec::len))
+            .collect();
+        // Every integer trap in the first slot with the length kept, then one list too long.
+        assert_eq!(
+            lengths.iter().filter(|&&n| n == 5).count(),
+            1,
+            "{lengths:?}"
+        );
+        assert!(
+            lengths.iter().filter(|&&n| n == 4).count() >= 5,
+            "{lengths:?}"
+        );
+        assert!(lengths.iter().all(|&n| n == 4 || n == 5), "{lengths:?}");
+        assert!(traps.iter().any(|args| args[0][0] == i64::MAX));
+    }
+
+    #[test]
+    fn a_go_fixed_size_array_of_bytes_gets_items_a_byte_holds() {
+        let f = crate::ts::exports::ExportedFn {
+            name: "Sum".into(),
+            params: vec![crate::ts::exports::Param {
+                name: "b".into(),
+                ts_type: "int[]".into(),
+                native_type: Some("[32]byte".into()),
+                ..Default::default()
+            }],
+            returns: "int".into(),
+            ..Default::default()
+        };
+        let cases = super::generate(&f, 50, &[]);
+        assert!(cases.len() >= 40, "{}", cases.len());
+        let items: Vec<i64> = cases
+            .iter()
+            .flat_map(|case| case[0].as_array().unwrap().clone())
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        assert_eq!(items.len(), cases.len() * 32);
+        assert!(items.iter().all(|n| (0..=255).contains(n)), "{items:?}");
+        // Spread over the range, not pinned to one value.
+        assert!(items.contains(&0) && items.iter().any(|&n| n > 100));
+    }
+
+    #[test]
+    fn a_draw_outside_a_narrow_go_integer_is_folded_into_it() {
+        assert_eq!(super::fold_into(42, (0, 255)), 42);
+        assert_eq!(super::fold_into(-1, (0, 255)), 255);
+        assert_eq!(super::fold_into(256, (0, 255)), 0);
+        assert_eq!(super::fold_into(i64::MAX, (-128, 127)), -1);
+        assert_eq!(super::fold_into(i64::MIN, (0, i64::MAX)), 0);
+        assert_eq!(super::go_int_range("byte"), Some((0, 255)));
+        assert_eq!(super::go_int_range("int"), None);
+    }
+
     #[test]
     fn an_installed_library_is_dated_now_not_like_the_file_it_was_copied_from() {
         let dir = crate::app::temp_dir("install-dated").unwrap();

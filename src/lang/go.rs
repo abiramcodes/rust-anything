@@ -387,7 +387,7 @@ fn structs(root: Node, source: &str) -> HashMap<String, String> {
                     if !field.starts_with(char::is_uppercase) || json_name.as_deref() == Some("-") {
                         continue;
                     }
-                    match go_to_ts(field_type, &HashMap::new()) {
+                    match nested_go_to_ts(field_type, &HashMap::new()) {
                         Ok(t) => {
                             let key = json_name.clone().filter(|j| !j.is_empty()).unwrap_or(field);
                             fields.push(format!("{key}: {t}"));
@@ -408,19 +408,52 @@ fn structs(root: Node, source: &str) -> HashMap<String, String> {
 }
 
 /// A Go type in the TS-like dialect, or why the bridge cannot carry it.
+///
+/// A fixed-size array `[N]T` is a list (`T[]`) when it is the whole parameter or result: the
+/// native type keeps `N`, and the generated Go decodes only a list of exactly `N` items into it.
+/// Inside a slice, a map, another array or a struct field no such check runs, and encoding/json
+/// would pad or cut the list, so there it is refused.
 pub fn go_to_ts(t: &str, structs: &HashMap<String, String>) -> Result<String, String> {
+    match crate::codegen_go::fixed_array(t) {
+        // encoding/json writes each `[]byte` as a base64 string, at any depth, not as the list of
+        // numbers the dialect's `int[][]` stands for.
+        Some((_, item)) if holds_byte_slice(item) => Err(format!(
+            "`{}`: a fixed-size array of byte slices crosses as base64",
+            t.trim()
+        )),
+        Some((_, item)) => nested_go_to_ts(item, structs).map(|i| list_of(&i)),
+        None => nested_go_to_ts(t, structs),
+    }
+}
+
+/// Whether `t` is a slice of bytes, or slices of them at any depth (`[]byte`, `[][]uint8`).
+fn holds_byte_slice(t: &str) -> bool {
+    let mut t = t.trim();
+    let mut slices = 0;
+    while let Some(rest) = t.strip_prefix("[]") {
+        t = rest.trim();
+        slices += 1;
+    }
+    slices > 0 && matches!(t, "byte" | "uint8")
+}
+
+/// `T[]`, with parentheses around a union or a spaced type.
+fn list_of(item: &str) -> String {
+    if item.contains(' ') || item.contains('|') {
+        format!("({item})[]")
+    } else {
+        format!("{item}[]")
+    }
+}
+
+/// [`go_to_ts`] for a type inside another one, where a fixed-size array is refused.
+fn nested_go_to_ts(t: &str, structs: &HashMap<String, String>) -> Result<String, String> {
     let t = t.trim();
     if let Some(b) = builtin(t) {
         return Ok(b.to_string());
     }
     if let Some(inner) = t.strip_prefix("[]") {
-        return go_to_ts(inner, structs).map(|i| {
-            if i.contains(' ') || i.contains('|') {
-                format!("({i})[]")
-            } else {
-                format!("{i}[]")
-            }
-        });
+        return nested_go_to_ts(inner, structs).map(|i| list_of(&i));
     }
     if let Some(rest) = t.strip_prefix("map[") {
         let mut depth = 1;
@@ -437,7 +470,7 @@ pub fn go_to_ts(t: &str, structs: &HashMap<String, String>) -> Result<String, St
             if key.trim() != "string" {
                 return Err(format!("`{t}`: JSON object keys are strings"));
             }
-            return go_to_ts(value, structs).map(|v| format!("Record<string, {v}>"));
+            return nested_go_to_ts(value, structs).map(|v| format!("Record<string, {v}>"));
         }
     }
     if t.starts_with('*') {
@@ -453,7 +486,9 @@ pub fn go_to_ts(t: &str, structs: &HashMap<String, String>) -> Result<String, St
         return Err(format!("`{t}`: values of any type"));
     }
     if t.starts_with('[') {
-        return Err(format!("`{t}`: fixed-size array"));
+        return Err(format!(
+            "`{t}`: fixed-size array inside another type (only a whole parameter or result can be one)"
+        ));
     }
     if t == "error" {
         return Err("takes an `error` value".into());
@@ -950,6 +985,53 @@ mod tests {
         );
         assert!(go_to_ts("*Point", &none).is_err());
         assert!(go_to_ts("map[int]string", &none).is_err());
+    }
+
+    #[test]
+    fn a_fixed_size_array_is_a_list_only_as_a_whole_parameter_or_result() {
+        let none = HashMap::new();
+        assert_eq!(go_to_ts("[4]int", &none).unwrap(), "int[]");
+        assert_eq!(go_to_ts("[32]byte", &none).unwrap(), "int[]");
+        assert_eq!(go_to_ts(" [2]string ", &none).unwrap(), "string[]");
+        assert_eq!(go_to_ts("[3][]float64", &none).unwrap(), "number[][]");
+        // Nested, encoding/json would pad or cut it where no length check runs.
+        for nested in ["[][4]int", "[2][3]int", "map[string][4]int"] {
+            let reason = go_to_ts(nested, &none).unwrap_err();
+            assert!(
+                reason.contains("fixed-size array inside another type"),
+                "{nested}: {reason}"
+            );
+        }
+        // The length has to be a number: a named constant is not read.
+        assert!(go_to_ts("[N]int", &none).is_err());
+        // encoding/json writes each `[]byte` item as base64, not as a list of numbers.
+        for bytes in [
+            "[1][]byte",
+            "[2][]uint8",
+            "[2][] byte",
+            "[1][][]byte",
+            "[1][][][]uint8",
+        ] {
+            let reason = go_to_ts(bytes, &none).unwrap_err();
+            assert!(
+                reason.contains("byte slices crosses as base64"),
+                "{bytes}: {reason}"
+            );
+        }
+        assert_eq!(go_to_ts("[2][]int", &none).unwrap(), "int[][]");
+        assert_eq!(go_to_ts("[2][][]int", &none).unwrap(), "int[][][]");
+        // A plain `[N]byte` is not a byte slice: its items cross as numbers.
+        assert_eq!(go_to_ts("[2]byte", &none).unwrap(), "int[]");
+    }
+
+    #[test]
+    fn a_struct_with_a_fixed_size_array_field_is_not_a_plain_struct() {
+        let source =
+            "package p\n\ntype Plain struct {\n\tA int\n}\n\ntype Holder struct {\n\tA [4]int\n}\n";
+        let tree = syntax::parse(&language(), source).unwrap();
+        let shapes = structs(tree.root_node(), source);
+        assert_eq!(shapes.get("Plain").map(String::as_str), Some("{ A: int }"));
+        assert!(!shapes.contains_key("Holder"), "{shapes:?}");
     }
 
     #[test]

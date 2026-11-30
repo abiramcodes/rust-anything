@@ -7,6 +7,33 @@
   `random.randint`), a `fuzz` and `held-out` dedup fix so fresh `kwargs` cases sharing positional
   arguments are not dropped, and `TZ=UTC` documented in `record --help` and `docs/how-it-works.md`
   (#1060, #1061 by @abiramcodes).
+- Go fixed-size array parameters and results (`[4]int`, `[32]byte`) are bridged as lists
+  (`Vec<T>`) instead of refused. The generated Go decodes only a list of exactly that length, so
+  a wrong-length argument or result is refused rather than padded or cut by `encoding/json`, and
+  `record` sends exactly that many items plus one list too long (#1103 by @Harsh28-raj, #1044).
+- `to_plain_json` in the generated `js.rs` escapes marker-shaped objects nested inside each
+  other in linear time: each `$object` wrap used to shift everything written after it, so a deep
+  tree of single-key `$map`-like objects cost the square of its depth on every call (#1095,
+  #1102 by @orshih6).
+- `diff`, `gate`, `enable`, `go` and `library replay` now check custom batch indexes
+  (`port::<Fn>Index`) against the crate's recorded cases instead of testing only the per-item
+  exports. When a crate defines a custom `<Fn>Index`, `rust-anything` groups the recorded cases by
+  the fixed parameters, generates `tests/rust_anything_batch.rs` atomically under a per-crate lock
+  (`.rust-anything/batch.lock`), and runs it with `cargo test` to verify `Index::run` (including
+  typed recorded errors, Go sentinel errors and `known-diffs.jsonl`) and custom `rank` ordering.
+  Valid reports from completed indexes are kept when another index aborts, handwritten tests at
+  that path are preserved rather than overwritten, and execution errors report the check failure
+  directly instead of pointing at `src/port.rs`.
+- A `{"$utf16": [...]}` list whose items are not all code units (70000, -1, `true`, a nested
+  value) stays a plain dict in a PyO3 port, as the Python driver already read it, instead of
+  raising `ValueError: invalid $utf16 code unit` on every case (#1090, #1099 by @ege-arhan).
+- The Python `shadow` module takes `enc` from the driver instead of an old copy, so a port that
+  returns a wrong path, `Decimal`, date, `UUID`, `Fraction` or other value of a type without a
+  `__dict__` is reported as a mismatch. They all used to compare equal by type name (#1093,
+  #1101 by @m3lonxd).
+
+## 5.1.0 (2026-11-30)
+
 - An interrupted `fuzz` round (Ctrl-C, a killed process) no longer leaves its cases in
   `cases.jsonl`: the next `record`, `diff`, `fuzz` or `gate` puts the recording back and says so
   (#1053, #1084 by @jay23606).
@@ -20,7 +47,19 @@
 - Python strings with lone surrogates (from `surrogateescape` or `surrogatepass`) now record,
   cross into a PyO3 port and come back unchanged: the driver and the generated conversion both
   carry them as `$utf16` code units, as the JS side already did (#1083 by @m3lonxd).
-- `bridge` JS codec (`index.cjs` / `js.rs`): escape plain marker-shaped objects (`{ $map: ... }`, `{ $set: ... }`, `{ $date: ... }`, `{ $object: ... }`, etc.) under `$object` so they do not revive as special JS types, select `from_plain_json`/`to_plain_json` unless `port.rs` mentions `serde_json` or `Value`, and invoke `.toJSON()` during encoding just as `JSON.stringify` does (#1074).
+- `bridge` JS codec (`index.cjs` / `js.rs`): escape plain marker-shaped objects (`{ $map: ... }`, `{ $set: ... }`, `{ $date: ... }`, `{ $object: ... }`, etc.) under `$object` so they do not revive as special JS types, select `from_plain_json`/`to_plain_json` unless `port.rs` mentions `serde_json` or `Value`, and invoke `.toJSON()` during encoding just as `JSON.stringify` does (#1074, #1076 by @aloneangel45).
+- Kotlin: `bridge` keeps a function that reads or writes a top-level `var` or a `var` inside an
+  `object` in the original, with the reason (``touches the top-level variable `topCount` ``),
+  since a port would hold its own copy of that state. A `val` does not count, nor does a
+  parameter or local of the same name (#1043, #1065 by @XiaoBinGan).
+- `analyze` says so when it analyzed no file of the detected language but the folder holds
+  another language's sources, and that `--lang` picks another: a Python project with a
+  `package.json` for its tooling came out as an empty TypeScript/JavaScript plan with no reason
+  (#1070 by @XiaoBinGan).
+- `REPORT.md`'s table, a recorded one-byte binary body and a one-byte mail attachment count in
+  the singular (`0 of 1 recorded case`, `1 byte`) (#1066, #1067, #1068 by @XiaoBinGan).
+- The MCP `record` tool reads `device` before it runs the test capture, so a `device` that is not
+  a string is refused before the test command runs or the manifest is saved (#987 by @AyhamJo7).
 - `gate` has a `held-out` check, so a port that matches every recorded case but not the function
   no longer passes. After `behavior` passes it runs inputs the recording does not hold through
   the original and the port: `--held-out-cases N` fresh ones per function from a seed taken from
@@ -173,7 +212,7 @@
   `calc.ts` into a `calc_rs` crate at once.
 - Ruby: a module that calls `extend self` exports its public instance methods, those defined
   before the call too, so `bridge` finds them. `private` still hides the methods after it,
-  `private_class_method` still applies, and `extend OtherModule` does not count (#1047 by @MannXo).
+  `private_class_method` still applies, and `extend OtherModule` does not count (#1047, #1077 by @MannXo).
 - New apps in Rust, spec first (CLIs). `rust-anything new <dir>` starts a binary crate with
   `spec/`: SPEC.md (what the app does, what it does not, open questions), RULES.md and
   `spec/cases/`, trycmd cases in the format `app record` writes. The user approves the cases with
@@ -352,10 +391,11 @@
 - Website landing command pills keep their color and single-line layout across translated
   locales (`website/components/landing/Home.tsx`, `website/components/landing/landing.css`), and
   `website/lib/messages/en.ts` adds the missing `/docs/concepts/go` and `/docs/concepts/switch`
-  sidebar labels.
+  sidebar labels (#962 by @abiramcodes).
 - `docs/faq.md` reflects tested Swift unit support (`analyze`, `bridge`, `record`, `build`,
   `diff`, `gate` over the C ABI module map on macOS arm64) consistent with `docs/STATUS.md`, and
-  `src/mcp.rs` and `docs/tools.md` wrap unquoted `<...>` path placeholders in code spans.
+  `src/mcp.rs` and `docs/tools.md` wrap unquoted `<...>` path placeholders in code spans
+  (#962 by @abiramcodes).
 - `analyze --whole-app` reads a `composer.json` `bin` written as a string (`"bin": "bin/demo"`)
   as one CLI entry point, as it does the array form; the app used to be planned as a library
   (#942, #964 by @AyhamJo7).
@@ -450,7 +490,7 @@
 - Mail recorded with `--effects smtp` decodes the common charsets too (`iso-8859-2`, `koi8-r`,
   `shift_jis`, `gb2312`, `euc-kr`, `windows-1251` and the other WHATWG labels), so a subject or
   body is compared as its text; a label the decoder does not know is still compared by its bytes,
-  and malformed bytes fall back to them (#1055).
+  and malformed bytes fall back to them (#1055, #1081 by @Ilhan-separ).
 - `rules` on a folder that does not exist fails with `no folder <path>` and creates nothing; the
   MCP `rules` tool checks the same way (#831, #912 by @abiramcodes).
 - `diff`, `app replay` and `app shadow` count distinct failing cases in their `N distinct
@@ -586,6 +626,21 @@
   `Option<serde_json::Value>`, where it gave a bare `serde_json::Value`: the `>` of `=>` closed a
   bracket, so the `|` after it was never split (the same for `Map<string, () => number> |
   undefined`) (#776, #815 by @Layfate).
+- Docs: `docs/languages.md` lists every file that detects a language (`.slnx`,
+  `Directory.Build.props`, `setup.py`, `setup.cfg`) and `docs/examples.md` links to the real speed
+  table (#929, #931, #952 by @aaas72); `CONTRIBUTING.md` lists `tests/audit.rs`,
+  `docs/whole-apps.md` documents `--effects smtp-raw`, and `docs/STATUS.md` no longer says `enable`
+  is TS/JS and Python only (#932, #933, #934, #958 by @aaas72); the website's setup text names
+  OpenCode and `CONTRIBUTING.md` lists two test files it left out (#847, #848, #889 by
+  @abiramcodes).
+- Tests: unit tests for helpers in `analyze`, Go, PowerShell, C#, PHP, the harnesses, codegen,
+  HTTP, effects, the card, Java, `enable`, the app and Kotlin (#790 by @XiaoBinGan, #791 by
+  @MannXo, #792, #793, #794, #795, #796, #797, #798, #799 by @puretechteam, #800, #801, #802 by
+  @RubenPanero, #811, #812, #813, #814, #816, #817 by @Layfate). The HTTP retry test no longer
+  takes a port another test can grab first (#805, #806 by @AyhamJo7), the bridge speed test
+  counts the steps of its walk instead of timing itself, so a slow runner cannot fail it
+  (#1058, #1069 by @XiaoBinGan), and the Swift test fails when a run writes into the committed
+  fixture (#1059, #1087 by @XiaoBinGan).
 
 ## 5.0.2 (2026-11-28)
 

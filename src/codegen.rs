@@ -740,13 +740,13 @@ fn flatten_union(s: &Shape, types: &[LocalType], depth: usize, out: &mut Vec<Sha
     }
 }
 
-fn mentions_json_value(source: &str) -> bool {
+pub(crate) fn mentions_json_value(source: &str) -> bool {
     source
         .split(|c: char| !c.is_alphanumeric() && c != '_')
         .any(|word| word == "serde_json" || word == "Value")
 }
 
-fn uses_json_value(api: &PortApi, ty: &str) -> bool {
+pub(crate) fn uses_json_value(api: &PortApi, ty: &str) -> bool {
     api.uses_json_value || mentions_json_value(ty)
 }
 
@@ -1647,6 +1647,8 @@ fn is_json_marker_key_token(key_token: &str) -> bool {
 struct JsonMarkerEscaper<'a> {
     bytes: &'a [u8],
     pos: usize,
+    /// Output offsets of the objects to wrap under `$object`, spliced in at the end.
+    wraps: Vec<usize>,
 }
 
 impl<'a> JsonMarkerEscaper<'a> {
@@ -1766,7 +1768,7 @@ impl<'a> JsonMarkerEscaper<'a> {
         }
         out.push('}');
         if entry_count == 1 && first_key.is_some_and(is_json_marker_key_token) {
-            out.insert_str(obj_start, "{\"$object\":");
+            self.wraps.push(obj_start);
             out.push('}');
         }
     }
@@ -1776,10 +1778,24 @@ fn escape_json_markers(text: &str) -> String {
     let mut escaper = JsonMarkerEscaper {
         bytes: text.as_bytes(),
         pos: 0,
+        wraps: Vec::new(),
     };
     let mut out = String::with_capacity(text.len());
     escaper.write_escaped(&mut out);
-    out
+    if escaper.wraps.is_empty() {
+        return out;
+    }
+    escaper.wraps.sort_unstable();
+    let prefix = "{\"$object\":";
+    let mut wrapped = String::with_capacity(out.len() + escaper.wraps.len() * prefix.len());
+    let mut done = 0;
+    for at in escaper.wraps {
+        wrapped.push_str(&out[done..at]);
+        wrapped.push_str(prefix);
+        done = at;
+    }
+    wrapped.push_str(&out[done..]);
+    wrapped
 }
 
 /// Reads a structured argument sent by `index.cjs`.

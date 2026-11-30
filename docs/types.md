@@ -106,6 +106,8 @@ with it, else `serde_json::Value`. `*args`, `**kwargs`, generators and decorator
 | `[]string` | `Vec<String>` | |
 | `[]uint64` | `Vec<u64>` | |
 | `[]byte` | `Vec<i64>` | a list of numbers, not bytes |
+| `[4]int`, `[32]byte` | `Vec<i64>` | exactly that many items: a list of another length is refused, not padded or cut |
+| `[2]uint64` | `Vec<u64>` | |
 | `map[string]int` | `serde_json::Value` | |
 | `Point` | refused | uses the type `Point`, which is not a struct of plain fields declared in this file |
 | `map[int]string` | refused | JSON object keys are strings |
@@ -113,7 +115,8 @@ with it, else `serde_json::Value`. `*args`, `**kwargs`, generators and decorator
 | `func(int) int` | refused | takes or returns a function |
 | `chan int` | refused | takes or returns a channel |
 | `any`, `interface{}` | refused | values of any type |
-| `[4]int` | refused | fixed-size array |
+| `[][4]int` | refused | fixed-size array inside another type |
+| `[2][]byte` | refused | a fixed-size array of byte slices crosses as base64 |
 | `time.Time` | refused | from another package |
 
 A trailing `error` result is dropped from the port type: the Rust function returns `Err` where the
